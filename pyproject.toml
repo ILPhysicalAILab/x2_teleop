@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "x2_teleop"
+version = "0.4.0"
+description = "PICO (XRoboToolkit) teleoperation of the AgiBot X2 Ultra: arms, OmniHand / OmniPicker, walking, robot-side data recording"
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.13",
+    "mujoco>=3.2",
+    "mink",
+    "qpsolvers",
+    "daqp",
+    "pyyaml",
+    "mcap",
+    "mcap-ros2-support",
+]
+# ROS 2 Humble (rclpy, sensor_msgs, nav_msgs, rosbag2), PyQt5 and the vendor aimdk_msgs come from the conda environment
+# (environment.yml) and scripts/setup_env.sh, not from pip.
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[tool.setuptools.packages.find]
+include = ["x2_teleop*"]
+
+[tool.pytest.ini_options]
+addopts = "-p no:anyio -q"
+testpaths = ["tests"]

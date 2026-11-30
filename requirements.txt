@@ -1,0 +1,13 @@
+# pip-only fallback.  The supported setup is conda: environment.yml (ROS 2 Humble via RoboStack, PyQt5, MuJoCo) +
+# scripts/setup_env.sh (aimdk_msgs, PICO binding).  With a system ROS 2 Humble you can instead: pip install --user -r requirements.txt
+numpy>=1.26
+scipy>=1.13
+mujoco>=3.2
+mink
+qpsolvers
+daqp
+pyyaml
+mcap
+mcap-ros2-support
+pytest
+# xrobotoolkit_sdk: build from XRoboToolkit-PC-Service-Pybind (see README).  GUI: PyQt5 5.15 (conda pyqt or apt python3-pyqt5).

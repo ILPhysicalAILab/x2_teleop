@@ -1,0 +1,5 @@
+package: com.xrobotoolkit.client
+versionName: 1.1.1
+versionCode: 1
+pulled: 2026-11-25 from A9210 (5.14.4)
+files: base.apk 

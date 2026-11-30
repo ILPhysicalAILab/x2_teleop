@@ -1,0 +1,36 @@
+cmake_minimum_required(VERSION 3.8)
+project(aimdk_msgs)
+
+# Builds the AgiBot aimdk_msgs interfaces from the .idl files fetched from the robot's development unit
+# (scripts/fetch_robot_msgs.sh → msg/ and srv/ next to this file).  The robot ships every interface as .idl (only some
+# as .msg/.srv), so the .idl files are the complete set.  The generated Python module is what
+# x2_teleop imports (aimdk_msgs.msg / aimdk_msgs.srv); it matches the firmware the files came from.
+
+find_package(ament_cmake REQUIRED)
+find_package(rosidl_default_generators REQUIRED)
+find_package(builtin_interfaces REQUIRED)
+find_package(std_msgs REQUIRED)
+find_package(geometry_msgs REQUIRED)
+find_package(sensor_msgs REQUIRED)
+find_package(nav_msgs REQUIRED)
+find_package(action_msgs REQUIRED)
+
+file(GLOB MSG_FILES RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} CONFIGURE_DEPENDS "msg/*.idl")
+file(GLOB SRV_FILES RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} CONFIGURE_DEPENDS "srv/*.idl")
+list(SORT MSG_FILES)
+list(SORT SRV_FILES)
+list(LENGTH MSG_FILES N_MSG)
+list(LENGTH SRV_FILES N_SRV)
+message(STATUS "aimdk_msgs: ${N_MSG} msg + ${N_SRV} srv from the robot snapshot")
+if(N_MSG EQUAL 0)
+  message(FATAL_ERROR "no msg/*.idl next to this CMakeLists.txt — run scripts/fetch_robot_msgs.sh first")
+endif()
+
+rosidl_generate_interfaces(${PROJECT_NAME}
+  ${MSG_FILES}
+  ${SRV_FILES}
+  DEPENDENCIES builtin_interfaces std_msgs geometry_msgs sensor_msgs nav_msgs action_msgs
+)
+
+ament_export_dependencies(rosidl_default_runtime)
+ament_package()

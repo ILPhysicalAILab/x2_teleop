@@ -1,0 +1,6 @@
+[submodule "third_party/XRoboToolkit-PC-Service-Pybind"]
+	path = third_party/XRoboToolkit-PC-Service-Pybind
+	url = https://github.com/XR-Robotics/XRoboToolkit-PC-Service-Pybind.git
+[submodule "third_party/agibot_x2_urdf"]
+	path = third_party/agibot_x2_urdf
+	url = https://github.com/AgibotTech/agibot_x2_urdf.git

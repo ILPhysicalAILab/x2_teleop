@@ -1,0 +1,162 @@
+# x2_teleop — PICO → X2 Ultra teleop parameters.  Paths are relative to this repository's root unless absolute.
+# Node: --set-mode sd+urs --source live
+#   arms: side grip (clutch) + relative motion → UpperBodyCommandArray.arm_pos   hand: index trigger → hand_pos (OmniHand / OmniPicker)
+#   walking: B toggles walk mode (MC STAND_DEFAULT, arms return to the MC default pose) — left stick moves, right stick turns.
+
+# The IK model is reduced at run time from the first MJCF that exists in this list: the shipped IK model
+# (scripts/build_ik_model.py: kinematics + convex-hull collision shapes), else the full public model (git submodule).
+model_xml_candidates:
+  - assets/x2_ultra/x2_ultra_ik.xml
+  - third_party/agibot_x2_urdf/X2_URDF-v1.3.0/x2_ultra.xml
+
+rate_hz: 50                     # publish rate for arm/hand commands and walking velocity (vendor recommends 50 Hz)
+
+ik:
+  position_cost: 1.0
+  orientation_cost: 0.1         # wrist follows the controller's rotation since the clutch press (0 = position only)
+  posture_cost: 0.02            # weak redundancy prior towards posture_target (0.05 already shifts a held wrist ~2 cm)
+  posture_target: [0.2, 0.2, 0.0, -0.3, 0.0, 0.0, 0.0, 0.2, -0.2, 0.0, -0.3, 0.0, 0.0, 0.0]   # natural slightly-bent arms
+  limit_margin: 0.03            # rad away from joint range ends
+  max_joint_vel: 3.0            # rad/s inside the IK
+  collision_avoidance: true     # arm↔torso/head and arm↔arm (mink CollisionAvoidanceLimit); the robot's MC does NOT check self-collision
+  min_collision_dist: 0.02      # m
+  collision_detection_dist: 0.06
+  solver: daqp
+  damping: 0.001
+  lm_damping: 1.0
+
+retarget:
+  controller_offset: [0.0, 0.0, 0.0]   # controller origin → wrist centre, controller frame [m]
+  workspace_radius_ratio: 0.995        # clamp |target − shoulder| ≤ ratio × reach so the IK stays feasible
+
+clutch:                         # "arm teleop trigger": each arm follows its controller only while this analog is held
+  source: grip                  # grip (side button, middle finger) | trigger (index finger).  Must differ from hand.source.
+  press_at: 0.6                 # hysteresis on the 0..1 analog
+  release_at: 0.4
+  scale: 1.0                    # metres of wrist motion per metre of hand motion (1.0 = 1:1)
+  track_rotation: true          # the controller's rotation since the press turns the wrist too
+  origin: world                 # world = pure controller displacement | head = displacement relative to the headset
+
+guard:
+  max_joint_vel: 3.0            # rad/s on the published command
+  max_tracking_err: 0.8         # rad; re-base on the measured pose when the arm lags the command more than this
+  stale_timeout_s: 0.3          # XR timestamp frozen longer than this → hold (walk mode: zero velocity)
+  ramp_s: 2.0                   # blend-in after (re)engaging / returning from walk mode
+
+ros:
+  upper_body_topic: /mc/upper_body_command
+  arm_state_topic: /aima/hal/joint/arm/state
+  mc_state_topic: /aima/mc/common/state
+  imu_topic: /aima/hal/imu/torso/state      # sensor_msgs/Imu; torso = pelvis IMU
+  odom_topic: /aima/hal/odom/state          # nav_msgs/Odometry; logging only
+  set_mc_action_service: /aimdk_5Fmsgs/srv/SetMcAction
+  get_input_source_service: /aimdk_5Fmsgs/srv/GetCurrentInputSource   # read-only query: which source (vendor app / remote / ours) controls the MC
+  get_hand_type_service: /aimdk_5Fmsgs/srv/GetHandType                 # read-only query: mounted end effector (1 OmniHand, 2 OmniPicker)
+  source_name: x2_teleop
+  stamp_mode: zero              # zero → MC uses its receive time (avoids the 200 ms stamp check failing on clock skew); now → PC clock
+  required_mode: UPPERBODY_REMOTE_SPLIT   # publish arm/hand commands only while MC reports this action_desc
+  mode_switch_retries: 8
+  mode_switch_timeout_s: 0.25
+  discovery_wait_s: 30.0        # wait for the HAL state publishers to be discovered (DDS: wired 1–2 s, Wi-Fi 10–20 s on a slow AP)
+  state_wait_s: 40.0            # then wait for the first /aima/hal/joint/arm/state (wired: immediate; Wi-Fi: ~22 s after discovery seen)
+
+hand:                           # index trigger → grip/release of the end effector on the robot's wrist ports (OmniHand O10 / OmniPicker)
+  enabled: true
+  type: auto                    # auto: ask the robot (GetHandType) at START | omnihand (hand_sub_mode 2, 20 rad) | omnipicker (hand_sub_mode 1, 2 values)
+  fallback_type: omnihand       # used when 'auto' gets no answer from GetHandType
+  picker_open: 1.0              # OmniPicker hand_pos at grip 0 … picker_closed at full grip (vendor HAL example: 1.0 open, 0.0 closed)
+  picker_closed: 0.0
+  source: trigger               # trigger | grip  (controller analog that drives the hand)
+  mode: toggle                  # toggle (one pull closes and holds, the next pull opens) | binary (closed while held) | analog
+  close_at: 0.6
+  open_at: 0.4
+  slew_per_s: 3.0               # 0→1 in ~0.33 s
+  closed_scale: 1.0             # fraction of the open→closed travel at full grip (0.7 = gentler grasp)
+  # omnihand_open / omnihand_closed: {left: [10], right: [10]} rad in SDK order thumb_roll, thumb_abad, thumb_mcp,
+  # index_abad, index_pip, middle_pip, ring_abad, ring_pip, pinky_abad, pinky_pip.  Defaults = vendor MC
+  # GraspOpen / GraspFullHandHold (omnihand_config.yaml), left mirrored, clamped to the SDK joint limits.
+
+locomotion:                     # walk mode: B button toggles, left stick = forward/back + sideways, right stick x = turn
+  enabled: true
+  source: sdk_x2_teleop         # MC input source (SetMcInputSource ADD/ENABLE at start) and McLocomotionVelocity.source
+  priority: 30                  # secondary-development range 20..39: the remote controller (80) and the app (60) always win
+  timeout_ms: 1000
+  topic: /aima/mc/locomotion/velocity
+  service: /aimdk_5Fmsgs/srv/SetMcInputSource
+  walk_mode: STAND_DEFAULT      # MC action for walking (stable stand and locomotion are unified since v0.8)
+  deadzone: 0.15
+  max_forward: 0.25             # m/s  (MC LOW speed mode allows up to 0.8).  Walking is not yet verified on the robot:
+  max_backward: 0.2             # m/s   keep these low and measure the achieved speed (scripts/mc_action.py --status, odometry)
+  max_lateral: 0.2              # m/s   before raising them
+  max_angular: 0.6              # rad/s
+  accel: 0.5                    # m/s² (rad/s²) limit on the commanded velocity
+  invert_forward: false         # flip if a stick reads the other way (check with scripts/xr_record.py --probe)
+  invert_lateral: false
+  invert_angular: false
+  settle_s: 2.5                 # zero velocity held before switching back to arm teleop (MC returns to stable stand after 2 s)
+
+network:                        # robot internal (wired) network — vendor-fixed addresses of the X2 computers (see x2_teleop/netcfg.py)
+  wired_subnet: 10.0.1.0/24
+  soc1_ip: 10.0.1.41            # development unit (SSH, DDS); over Wi-Fi the laptop routes wired_subnet via the robot's Wi-Fi address
+  dds_peers: [10.0.1.40, 10.0.1.41, 10.0.1.42]   # unicast discovery peers: PC1 (motion control), SoC1, SoC2 (cameras)
+  max_initial_peers_range: 64   # participant ids tried per peer (SoC1 runs ~20 participants; Fast DDS default 4 misses the MC)
+  default_wifi_ip: ""           # robot wifi0 on the site router (DHCP): type it in the GUI's "Robot IP" field (or set a site default here)
+
+vision:                         # GUI ROBOT VISION panel: JPEG camera topics of the robot (sensor_msgs/CompressedImage; measured on the robot)
+  display_fps: 10               # decode/display rate in the GUI — the network still carries the full topic rate below
+  decode_width: 640
+  topics:                       # first = default.  Over the robot's 2.4 GHz Wi-Fi prefer the 10 Hz cameras (≈ 21-26 Mbit/s).
+    - {label: "Head stereo front-right  10 Hz  ≈ 2.6 MB/s", topic: /aima/hal/sensor/stereo_head_front_right/rgb_image/compressed}
+    - {label: "Head rear  10 Hz  ≈ 3.3 MB/s", topic: /aima/hal/sensor/rgb_head_rear/rgb_image/compressed}
+    - {label: "Head RGB-D front  31 Hz  ≈ 8.1 MB/s", topic: /aima/hal/sensor/rgbd_head_front/rgb_image/compressed}
+    - {label: "Head front center 2688×1944  31 Hz  ≈ 8.6 MB/s", topic: /aima/hal/sensor/rgb_head_front_center/rgb_image/compressed}
+
+record:                         # DATA RECORD panel / scripts/x2_record.py: rosbag2 (MCAP) on the robot's development unit, fetched over ssh.
+  ssh_user: agi                 # ssh key authentication to the development unit must be set up (ssh-copy-id agi@<robot>)
+  remote_dir: /home/agi/x2_records          # sessions <tag>_<time>/bag on the robot's NVMe (df: hundreds of GB free)
+  storage: mcap
+  max_cache_size: 536870912     # bytes per rosbag2 cache buffer (two buffers): absorbs bursts so every published message is written
+  max_bag_size: 0               # bytes before the bag file is split (0 = single file)
+  # Catalogue the operator picks from (label shown in the GUI; default = checked the first time).  Rates/bandwidth measured on
+  # the robot.  Everything selected is recorded at the publisher's full rate — the robot's NVMe takes ~100 MB/s easily, but mind
+  # the volume: depth 30 Hz ≈ 55 MB/s, all defaults together ≈ 100 MB/s ≈ 6 GB/min.
+  topics:
+    - {label: "Arm joint state (500 Hz)",                 topic: /aima/hal/joint/arm/state,   default: true}
+    - {label: "Leg joint state (500 Hz)",                 topic: /aima/hal/joint/leg/state,   default: true}
+    - {label: "Waist joint state (500 Hz)",               topic: /aima/hal/joint/waist/state, default: true}
+    - {label: "Head joint state (330 Hz)",                topic: /aima/hal/joint/head/state,  default: true}
+    - {label: "Hand state (200 Hz)",                      topic: /aima/hal/joint/hand/state,  default: true}
+    - {label: "Action: upper-body command from this teleop (50 Hz)", topic: /mc/upper_body_command, default: true}
+    - {label: "Action: arm joint command MC→HAL (500 Hz)", topic: /aima/hal/joint/arm/command, default: true}
+    - {label: "Action: hand joint command MC→HAL",        topic: /aima/hal/joint/hand/command, default: true}
+    - {label: "Action: walk velocity (50 Hz in walk mode)", topic: /aima/mc/locomotion/velocity, default: true}
+    - {label: "MC mode/state (10 Hz)",                    topic: /aima/mc/common/state,        default: true}
+    - {label: "Torso IMU (500 Hz)",                       topic: /aima/hal/imu/torso/state,    default: true}
+    - {label: "Chest IMU (500 Hz)",                       topic: /aima/hal/imu/chest/state,    default: false}
+    - {label: "Leg odometry (170 Hz)",                    topic: /aima/mc/leg_odometry,        default: false}
+    - {label: "LiDAR point cloud (10 Hz, 8 MB/s)",        topic: /aima/hal/sensor/lidar_chest_front/lidar_pointcloud, default: true}
+    - {label: "LiDAR IMU (200 Hz)",                       topic: /aima/hal/sensor/lidar_chest_front/imu,              default: false}
+    - {label: "RGB-D depth 1280×720 16UC1 (30 Hz, 55 MB/s)", topic: /aima/hal/sensor/rgbd_head_front/depth_image,     default: true}
+    - {label: "RGB-D depth intrinsics",                   topic: /aima/hal/sensor/rgbd_head_front/depth_camera_info,  default: true}
+    - {label: "RGB-D color JPEG (30 Hz, 6 MB/s)",         topic: /aima/hal/sensor/rgbd_head_front/rgb_image/compressed, default: true}
+    - {label: "RGB-D color intrinsics",                   topic: /aima/hal/sensor/rgbd_head_front/rgb_camera_info,    default: true}
+    - {label: "Stereo left JPEG (10 Hz, 4 MB/s)",         topic: /aima/hal/sensor/stereo_head_front_left/rgb_image/compressed,  default: true}
+    - {label: "Stereo right JPEG (10 Hz, 4 MB/s)",        topic: /aima/hal/sensor/stereo_head_front_right/rgb_image/compressed, default: true}
+    - {label: "Stereo left intrinsics",                   topic: /aima/hal/sensor/stereo_head_front_left/camera_info,  default: true}
+    - {label: "Stereo right intrinsics",                  topic: /aima/hal/sensor/stereo_head_front_right/camera_info, default: true}
+    - {label: "Front interaction camera JPEG 2688×1944 (30 Hz, 20 MB/s)", topic: /aima/hal/sensor/rgb_head_front_center/rgb_image/compressed, default: true}
+    - {label: "Front interaction camera intrinsics",      topic: /aima/hal/sensor/rgb_head_front_center/camera_info,  default: true}
+    - {label: "Rear camera JPEG (10 Hz, 3 MB/s)",         topic: /aima/hal/sensor/rgb_head_rear/rgb_image/compressed, default: true}
+    - {label: "Rear camera intrinsics",                   topic: /aima/hal/sensor/rgb_head_rear/camera_info,          default: true}
+    - {label: "RAW stereo left image (10 Hz, ~90 MB/s)",  topic: /aima/hal/sensor/stereo_head_front_left/rgb_image,   default: false}
+    - {label: "RAW stereo right image (10 Hz, ~90 MB/s)", topic: /aima/hal/sensor/stereo_head_front_right/rgb_image,  default: false}
+    - {label: "RAW RGB-D color image (30 Hz, ~75 MB/s)",  topic: /aima/hal/sensor/rgbd_head_front/rgb_image,          default: false}
+    - {label: "RAW front interaction image (30 Hz)",      topic: /aima/hal/sensor/rgb_head_front_center/rgb_image,    default: false}
+    - {label: "RAW rear image (10 Hz, ~90 MB/s)",         topic: /aima/hal/sensor/rgb_head_rear/rgb_image,            default: false}
+    - {label: "Head touch sensor (100 Hz)",               topic: /aima/hal/sensor/touch_head,                         default: false}
+    - {label: "Battery / PMU (1 Hz)",                     topic: /aima/hal/pmu/state,                                 default: false}
+
+buttons:
+  hold_toggle: A                # right controller A: master hold on/off (starts ON; while off everything holds)
+  calibrate: X                  # left controller X: fix the operator heading (hands side by side, facing the robot's forward)
+  walk_toggle: B                # right controller B: arm teleop ↔ walk mode

@@ -1,0 +1,35 @@
+# x2_teleop conda environment (RoboStack ROS 2 Humble + Qt + MuJoCo).  Nothing is installed into the system Python.
+#   conda env create -f environment.yml          # creates "x2_teleop" (python 3.11: the RoboStack mcap plugin has no 3.10 build)
+#   conda activate x2_teleop && scripts/setup_env.sh <path to the AgiBot aimdk SDK>   # builds aimdk_msgs + the PICO SDK
+name: x2_teleop
+channels:
+  - robostack-staging
+  - conda-forge
+  - nodefaults
+dependencies:
+  - python=3.11
+  # ROS 2 Humble (RoboStack): rclpy, ros2 CLI, rosbag2, rosidl generators (to build aimdk_msgs), Fast DDS RMW
+  - ros-humble-ros-base
+  - ros-humble-rosbag2-storage-mcap
+  - colcon-common-extensions
+  - compilers
+  - cmake
+  - ninja
+  - make
+  - pkg-config
+  # GUI + numerics
+  - pyqt=5.15
+  - numpy>=1.26
+  - scipy>=1.13
+  - pyyaml
+  - pytest
+  - empy=3.3.4             # rosidl_adapter (message generation) needs the 3.x API; conda-forge's empy 4 breaks it
+  - pip
+  - pip:
+      - mujoco>=3.2
+      - pybind11
+      - mink>=0.0.7
+      - qpsolvers
+      - daqp
+      - mcap
+      - mcap-ros2-support

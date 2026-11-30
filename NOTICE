@@ -1,0 +1,12 @@
+x2_teleop
+Copyright 2026 IL
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party components in this repository keep their own licenses
+(see the license files in their directories and the "라이선스" section of README.md):
+- third_party/XRoboToolkit-PC-Service-Pybind (submodule): MIT, Copyright (c) 2025 XR Robotics
+- third_party/pxrea_sdk: Apache License 2.0, XR Robotics XRoboToolkit PC Service
+- third_party/pico_app: XRoboToolkit Unity Client, MIT, Copyright (c) 2025 XR Robotics;
+  the app embeds the PICO Integration SDK, which is governed by PICO's own license
+- third_party/agibot_x2_urdf (submodule), assets/x2_ultra: Mulan PSL v2, AgiBot

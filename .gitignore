@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+*.npz
+*.egg-info/
+build/
+# fetched from the robot and built by scripts/setup_env.sh (ros_ws/aimdk_msgs_pkg is the tracked template)
+ros_ws/src/
+ros_ws/build/
+ros_ws/install/
+ros_ws/log/
+docs/
